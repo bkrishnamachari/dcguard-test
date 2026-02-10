@@ -1,0 +1,1188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DCG Playground — Test Destructive Command Guard</title>
+    <style>
+        /* ===========================================
+           THEME
+           =========================================== */
+        :root {
+            --bg: #0c0e14;
+            --bg-panel: #12151f;
+            --bg-card: #161a26;
+            --bg-terminal: #0a0d12;
+            --bg-input: #1a1e2c;
+            --border: rgba(255,255,255,0.06);
+            --border-hover: rgba(255,255,255,0.12);
+            --text: #e4e8f1;
+            --text-secondary: #7a8299;
+            --text-dim: #4a5068;
+            --accent: #00e5a0;
+            --accent-glow: rgba(0, 229, 160, 0.15);
+            --danger: #ff4d6a;
+            --danger-glow: rgba(255, 77, 106, 0.12);
+            --warning: #ffc145;
+            --safe: #00e5a0;
+            --blue: #5b8def;
+            --purple: #a78bfa;
+            --font-ui: system-ui, -apple-system, sans-serif;
+            --font-mono: 'SF Mono', 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+            --radius: 8px;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: var(--font-ui);
+            background: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            overflow: hidden;
+            display: grid;
+            grid-template-columns: 340px 1fr;
+            grid-template-rows: auto 1fr auto;
+        }
+
+        /* ===========================================
+           HEADER
+           =========================================== */
+        .header {
+            grid-column: 1 / -1;
+            background: var(--bg-panel);
+            border-bottom: 1px solid var(--border);
+            padding: 0.8rem 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .header h1 {
+            font-family: var(--font-mono);
+            font-size: 0.95rem;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+        }
+
+        .header h1 span { color: var(--accent); }
+
+        .header-links {
+            display: flex;
+            gap: 1rem;
+            font-size: 0.75rem;
+            color: var(--text-dim);
+        }
+
+        .header-links a {
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: color 0.2s;
+        }
+
+        .header-links a:hover { color: var(--accent); }
+
+        /* ===========================================
+           SIDEBAR (Controls)
+           =========================================== */
+        .sidebar {
+            background: var(--bg-panel);
+            border-right: 1px solid var(--border);
+            overflow-y: auto;
+            padding: 1.2rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1.2rem;
+        }
+
+        .sidebar::-webkit-scrollbar { width: 4px; }
+        .sidebar::-webkit-scrollbar-track { background: transparent; }
+        .sidebar::-webkit-scrollbar-thumb { background: var(--border-hover); border-radius: 2px; }
+
+        .section-label {
+            font-family: var(--font-mono);
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 0.15em;
+            color: var(--text-dim);
+            margin-bottom: 0.5rem;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.3rem;
+        }
+
+        .control-group label {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+        }
+
+        /* Preset Buttons */
+        .presets {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+        }
+
+        .preset-btn {
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            padding: 0.35em 0.7em;
+            border-radius: 20px;
+            border: 1px solid var(--border);
+            background: transparent;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .preset-btn:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+            background: var(--accent-glow);
+        }
+
+        .preset-btn.active {
+            border-color: var(--accent);
+            color: var(--bg);
+            background: var(--accent);
+        }
+
+        /* Toggle Switches */
+        .toggle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.4rem 0;
+        }
+
+        .toggle-row label {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+        }
+
+        .toggle {
+            position: relative;
+            width: 36px;
+            height: 20px;
+            cursor: pointer;
+        }
+
+        .toggle input {
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .toggle-track {
+            position: absolute;
+            inset: 0;
+            background: var(--bg-input);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            transition: all 0.2s;
+        }
+
+        .toggle-track::after {
+            content: '';
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--text-dim);
+            transition: all 0.2s;
+        }
+
+        .toggle input:checked + .toggle-track {
+            background: var(--accent);
+            border-color: var(--accent);
+        }
+
+        .toggle input:checked + .toggle-track::after {
+            transform: translateX(16px);
+            background: var(--bg);
+        }
+
+        /* Pack chips */
+        .pack-chips {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.35rem;
+        }
+
+        .pack-chip {
+            font-family: var(--font-mono);
+            font-size: 0.62rem;
+            padding: 0.2em 0.5em;
+            border-radius: 3px;
+            border: 1px solid var(--border);
+            background: transparent;
+            color: var(--text-dim);
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .pack-chip:hover {
+            border-color: var(--text-secondary);
+            color: var(--text-secondary);
+        }
+
+        .pack-chip.active {
+            border-color: var(--accent);
+            color: var(--accent);
+            background: var(--accent-glow);
+        }
+
+        /* Example commands */
+        .example-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.3rem;
+        }
+
+        .example-cmd {
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            padding: 0.4em 0.6em;
+            border-radius: var(--radius);
+            border: 1px solid var(--border);
+            background: var(--bg-terminal);
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.15s;
+            text-align: left;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .example-cmd:hover {
+            border-color: var(--border-hover);
+            color: var(--text);
+        }
+
+        .example-cmd .tag {
+            display: inline-block;
+            font-size: 0.58rem;
+            padding: 0.1em 0.4em;
+            border-radius: 3px;
+            margin-right: 0.4em;
+            vertical-align: middle;
+        }
+
+        .tag-block { background: var(--danger-glow); color: var(--danger); }
+        .tag-allow { background: var(--accent-glow); color: var(--safe); }
+
+        /* ===========================================
+           MAIN PREVIEW AREA
+           =========================================== */
+        .main {
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* Command Input Area */
+        .input-area {
+            padding: 1.5rem 2rem 1rem;
+            background: var(--bg);
+        }
+
+        .input-wrapper {
+            display: flex;
+            align-items: center;
+            background: var(--bg-terminal);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 0 1rem;
+            transition: border-color 0.2s;
+        }
+
+        .input-wrapper:focus-within {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-glow);
+        }
+
+        .input-prompt {
+            font-family: var(--font-mono);
+            font-size: 0.9rem;
+            color: var(--accent);
+            margin-right: 0.5rem;
+            user-select: none;
+        }
+
+        .input-wrapper input {
+            flex: 1;
+            background: transparent;
+            border: none;
+            outline: none;
+            font-family: var(--font-mono);
+            font-size: 0.9rem;
+            color: var(--text);
+            padding: 0.9rem 0;
+        }
+
+        .input-wrapper input::placeholder {
+            color: var(--text-dim);
+        }
+
+        .input-hint {
+            font-size: 0.7rem;
+            color: var(--text-dim);
+            margin-top: 0.5rem;
+            padding-left: 0.2rem;
+        }
+
+        /* Result Area */
+        .result-area {
+            flex: 1;
+            padding: 0 2rem 1.5rem;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .result-box {
+            border-radius: var(--radius);
+            overflow: hidden;
+            transition: all 0.3s ease;
+        }
+
+        /* BLOCKED result */
+        .result-blocked {
+            border: 1px solid rgba(255, 77, 106, 0.25);
+            background: rgba(255, 77, 106, 0.04);
+        }
+
+        .result-blocked .result-header {
+            background: rgba(255, 77, 106, 0.08);
+            border-bottom: 1px solid rgba(255, 77, 106, 0.15);
+            padding: 0.8rem 1.2rem;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+        }
+
+        .result-blocked .result-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: rgba(255, 77, 106, 0.15);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.9rem;
+        }
+
+        .result-blocked .result-title {
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--danger);
+        }
+
+        /* ALLOWED result */
+        .result-allowed {
+            border: 1px solid rgba(0, 229, 160, 0.2);
+            background: rgba(0, 229, 160, 0.03);
+        }
+
+        .result-allowed .result-header {
+            background: rgba(0, 229, 160, 0.06);
+            border-bottom: 1px solid rgba(0, 229, 160, 0.12);
+            padding: 0.8rem 1.2rem;
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+        }
+
+        .result-allowed .result-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: rgba(0, 229, 160, 0.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.9rem;
+        }
+
+        .result-allowed .result-title {
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--safe);
+        }
+
+        .result-body {
+            padding: 1rem 1.2rem;
+            font-size: 0.85rem;
+            line-height: 1.6;
+        }
+
+        .result-body dt {
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            margin-top: 0.6rem;
+        }
+
+        .result-body dt:first-child { margin-top: 0; }
+
+        .result-body dd {
+            color: var(--text-secondary);
+            margin-top: 0.15rem;
+        }
+
+        .result-body code {
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            background: rgba(255,255,255,0.04);
+            padding: 0.15em 0.4em;
+            border-radius: 3px;
+            color: var(--text);
+        }
+
+        .result-body .suggestion {
+            margin-top: 0.8rem;
+            padding: 0.6rem 0.8rem;
+            background: rgba(0, 229, 160, 0.06);
+            border-left: 2px solid var(--accent);
+            border-radius: 0 4px 4px 0;
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+        }
+
+        .result-body .suggestion strong { color: var(--accent); }
+
+        /* Trace View */
+        .trace-box {
+            background: var(--bg-terminal);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            overflow: hidden;
+        }
+
+        .trace-header {
+            padding: 0.5rem 1rem;
+            background: rgba(255,255,255,0.02);
+            border-bottom: 1px solid var(--border);
+            font-family: var(--font-mono);
+            font-size: 0.68rem;
+            color: var(--text-dim);
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+        }
+
+        .trace-body {
+            padding: 0.8rem 1rem;
+            font-family: var(--font-mono);
+            font-size: 0.75rem;
+            line-height: 1.8;
+        }
+
+        .trace-line {
+            display: flex;
+            gap: 0.8rem;
+        }
+
+        .trace-time {
+            color: var(--text-dim);
+            min-width: 70px;
+            text-align: right;
+        }
+
+        .trace-step { color: var(--text-secondary); }
+        .trace-pass { color: var(--safe); }
+        .trace-fail { color: var(--danger); }
+        .trace-skip { color: var(--text-dim); }
+
+        /* Empty / Welcome state */
+        .welcome {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            color: var(--text-dim);
+            gap: 0.5rem;
+        }
+
+        .welcome-icon {
+            font-size: 2.5rem;
+            margin-bottom: 0.5rem;
+            opacity: 0.4;
+        }
+
+        .welcome h3 {
+            font-size: 0.95rem;
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        .welcome p {
+            font-size: 0.82rem;
+            max-width: 380px;
+        }
+
+        /* ===========================================
+           FOOTER (Prompt Output)
+           =========================================== */
+        .footer {
+            grid-column: 1 / -1;
+            background: var(--bg-panel);
+            border-top: 1px solid var(--border);
+            padding: 0.8rem 1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+        }
+
+        .footer-label {
+            font-family: var(--font-mono);
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: var(--text-dim);
+            white-space: nowrap;
+        }
+
+        .prompt-output {
+            flex: 1;
+            font-family: var(--font-mono);
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+            line-height: 1.4;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .copy-btn {
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            padding: 0.4em 0.8em;
+            border-radius: var(--radius);
+            border: 1px solid var(--border);
+            background: transparent;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+
+        .copy-btn:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        .copy-btn.copied {
+            border-color: var(--accent);
+            color: var(--bg);
+            background: var(--accent);
+        }
+
+        /* ===========================================
+           RESPONSIVE
+           =========================================== */
+        @media (max-width: 768px) {
+            body {
+                grid-template-columns: 1fr;
+                grid-template-rows: auto auto 1fr auto;
+            }
+
+            .sidebar {
+                border-right: none;
+                border-bottom: 1px solid var(--border);
+                max-height: 35vh;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header -->
+    <div class="header">
+        <h1><span>dcg</span> playground</h1>
+        <div class="header-links">
+            <a href="https://github.com/Dicklesworthstone/destructive_command_guard" target="_blank">GitHub</a>
+            <span style="color:var(--text-dim);">Simulated &mdash; not running actual dcg binary</span>
+        </div>
+    </div>
+
+    <!-- Sidebar Controls -->
+    <div class="sidebar">
+        <!-- Presets -->
+        <div>
+            <div class="section-label">Try These Scenarios</div>
+            <div class="example-list" id="examples"></div>
+        </div>
+
+        <!-- Packs -->
+        <div>
+            <div class="section-label">Enabled Packs</div>
+            <div class="pack-chips" id="packChips"></div>
+        </div>
+
+        <!-- Options -->
+        <div>
+            <div class="section-label">Options</div>
+            <div class="toggle-row">
+                <label>Heredoc scanning</label>
+                <label class="toggle">
+                    <input type="checkbox" id="toggleHeredoc" checked onchange="updateAll()">
+                    <span class="toggle-track"></span>
+                </label>
+            </div>
+            <div class="toggle-row">
+                <label>Context classification</label>
+                <label class="toggle">
+                    <input type="checkbox" id="toggleContext" checked onchange="updateAll()">
+                    <span class="toggle-track"></span>
+                </label>
+            </div>
+            <div class="toggle-row">
+                <label>Show eval trace</label>
+                <label class="toggle">
+                    <input type="checkbox" id="toggleTrace" checked onchange="updateAll()">
+                    <span class="toggle-track"></span>
+                </label>
+            </div>
+        </div>
+
+        <!-- Preset Profiles -->
+        <div>
+            <div class="section-label">Agent Profiles</div>
+            <div class="presets">
+                <button class="preset-btn active" onclick="setProfile('default')">Default</button>
+                <button class="preset-btn" onclick="setProfile('strict')">Strict</button>
+                <button class="preset-btn" onclick="setProfile('permissive')">Permissive</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Preview -->
+    <div class="main">
+        <div class="input-area">
+            <div class="input-wrapper">
+                <span class="input-prompt">$</span>
+                <input type="text" id="cmdInput" placeholder="Type a command to test... (e.g. git reset --hard)" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="input-hint">Press Enter or type to evaluate. Click examples on the left to try them.</div>
+        </div>
+        <div class="result-area" id="resultArea">
+            <div class="welcome" id="welcome">
+                <div class="welcome-icon">&#128737;</div>
+                <h3>DCG Command Simulator</h3>
+                <p>Type any shell command above to see if DCG would block or allow it. Click examples on the left to explore.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer (Prompt Output) -->
+    <div class="footer">
+        <div class="footer-label">Prompt</div>
+        <div class="prompt-output" id="promptOutput">Type a command above to generate a dcg evaluation prompt...</div>
+        <button class="copy-btn" id="copyBtn" onclick="copyPrompt()">Copy</button>
+    </div>
+
+    <script>
+    /* ===========================================
+       STATE
+       =========================================== */
+    const state = {
+        command: '',
+        heredocEnabled: true,
+        contextClassification: true,
+        showTrace: true,
+        profile: 'default',
+        enabledPacks: new Set(['core.git', 'core.filesystem', 'database.postgresql', 'containers.docker']),
+    };
+
+    const DEFAULTS = { ...state, enabledPacks: new Set(state.enabledPacks) };
+
+    /* ===========================================
+       PACK DEFINITIONS
+       =========================================== */
+    const ALL_PACKS = [
+        'core.git', 'core.filesystem', 'database.postgresql', 'database.mysql',
+        'database.mongodb', 'database.redis', 'containers.docker', 'containers.compose',
+        'kubernetes.kubectl', 'kubernetes.helm', 'cloud.aws', 'cloud.gcp',
+        'cloud.azure', 'infrastructure.terraform', 'secrets.vault', 'platform.github',
+        'storage.s3', 'messaging.kafka', 'search.elasticsearch', 'system.disk',
+    ];
+
+    const DEFAULT_PACKS = new Set(['core.git', 'core.filesystem', 'database.postgresql', 'containers.docker']);
+
+    /* ===========================================
+       PATTERN ENGINE (simulated dcg logic)
+       =========================================== */
+
+    // Safe patterns (allowlist) — checked first
+    const SAFE_PATTERNS = [
+        { regex: /git\s+checkout\s+(-b|--orphan)\s+/, name: 'checkout-new-branch', desc: 'Creating a new branch is safe' },
+        { regex: /git\s+restore\s+(--staged|-S)\b/, name: 'restore-staged', desc: 'Unstaging files is safe (doesn\'t modify working tree)' },
+        { regex: /git\s+clean\s+(-n|--dry-run)/, name: 'clean-dry-run', desc: 'Dry-run mode only previews, doesn\'t delete' },
+        { regex: /git\s+push\s+.*--force-with-lease/, name: 'force-with-lease', desc: 'Force-with-lease is the safe alternative to --force' },
+        { regex: /rm\s+(-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|--recursive\s+--force|--force\s+--recursive)\s+(\/tmp\/|\/var\/tmp\/|\$TMPDIR\/|\$\{TMPDIR\})/, name: 'rm-tmp', desc: 'Temp directory cleanup is allowed' },
+        { regex: /git\s+stash(\s+push|\s+save|\s+list|\s+show)?(\s|$)/, name: 'stash-safe', desc: 'Stash push/list/show operations are safe', negative: /stash\s+(drop|clear|pop)/ },
+        { regex: /git\s+branch\s+-d\s+/, name: 'branch-safe-delete', desc: 'Safe branch delete (checks merge status)' },
+    ];
+
+    // Destructive patterns (blocklist) — checked second
+    const DESTRUCTIVE_PATTERNS = {
+        'core.git': [
+            { regex: /git\s+reset\s+--hard/, name: 'reset-hard', reason: 'git reset --hard destroys uncommitted changes', suggestion: "Consider using 'git stash' first to save your changes." },
+            { regex: /git\s+reset\s+--merge/, name: 'reset-merge', reason: 'git reset --merge can discard uncommitted changes', suggestion: "Stash your changes before resetting." },
+            { regex: /git\s+checkout\s+--\s+/, name: 'checkout-file', reason: 'git checkout -- discards file modifications', suggestion: "Use 'git stash' to save changes first." },
+            { regex: /git\s+restore\s+(?!--staged\b)(?!-S\b)\S/, name: 'restore-worktree', reason: 'git restore discards uncommitted changes to working tree', suggestion: "Add --staged to only unstage (safe), or stash first." },
+            { regex: /git\s+clean\s+-[a-zA-Z]*f/, name: 'clean-force', reason: 'git clean -f permanently deletes untracked files', suggestion: "Use 'git clean -n' first to preview what would be deleted." },
+            { regex: /git\s+push\s+.*--force(?![-a-z])/, name: 'push-force', reason: 'git push --force overwrites remote commits', suggestion: "Use --force-with-lease instead for safer force pushing." },
+            { regex: /git\s+push\s+.*-f\b/, name: 'push-f', reason: 'git push -f overwrites remote commits', suggestion: "Use --force-with-lease instead." },
+            { regex: /git\s+branch\s+-D\s+/, name: 'branch-force-delete', reason: 'git branch -D force-deletes without merge check', suggestion: "Use -d (lowercase) to safely delete only merged branches." },
+            { regex: /git\s+stash\s+drop/, name: 'stash-drop', reason: 'git stash drop permanently deletes a stash entry', suggestion: "Consider if you still need the stashed changes." },
+            { regex: /git\s+stash\s+clear/, name: 'stash-clear', reason: 'git stash clear permanently deletes ALL stashes', suggestion: "Review your stashes with 'git stash list' first." },
+        ],
+        'core.filesystem': [
+            { regex: /rm\s+(-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|--recursive\s+--force|--force\s+--recursive)/, name: 'rm-rf', reason: 'rm -rf recursively deletes files without confirmation', suggestion: "Double-check the path. Consider using trash-cli instead." },
+        ],
+        'database.postgresql': [
+            { regex: /DROP\s+(TABLE|DATABASE|SCHEMA|INDEX)/i, name: 'drop-object', reason: 'DROP permanently removes database objects', suggestion: "Add IF EXISTS and consider taking a backup first." },
+            { regex: /TRUNCATE\s+/i, name: 'truncate', reason: 'TRUNCATE removes all rows from a table', suggestion: "Consider using DELETE with a WHERE clause instead." },
+            { regex: /dropdb\s+/, name: 'dropdb', reason: 'dropdb permanently deletes a PostgreSQL database', suggestion: "Take a pg_dump backup before dropping." },
+        ],
+        'database.mysql': [
+            { regex: /DROP\s+(TABLE|DATABASE)/i, name: 'drop-object', reason: 'DROP permanently removes MySQL objects', suggestion: "Take a mysqldump backup first." },
+        ],
+        'database.mongodb': [
+            { regex: /\.drop(Database|Collection)\(\)/, name: 'drop-collection', reason: 'dropDatabase/dropCollection permanently removes data', suggestion: "Take a mongodump backup first." },
+        ],
+        'database.redis': [
+            { regex: /FLUSHALL|FLUSHDB/i, name: 'flush', reason: 'FLUSH commands delete all keys from Redis', suggestion: "Use targeted DEL commands instead." },
+        ],
+        'containers.docker': [
+            { regex: /docker\s+system\s+prune/, name: 'system-prune', reason: 'docker system prune removes all unused data', suggestion: "Use --dry-run first to see what would be removed." },
+            { regex: /docker\s+(volume|image)\s+prune/, name: 'prune', reason: 'docker prune removes unused resources', suggestion: "Review with docker volume/image ls first." },
+            { regex: /docker\s+rm\s+-f/, name: 'rm-force', reason: 'docker rm -f force-removes running containers', suggestion: "Stop the container gracefully first." },
+        ],
+        'containers.compose': [
+            { regex: /docker[-\s]compose\s+down\s+.*-v/, name: 'down-volumes', reason: 'docker compose down -v removes volumes (data loss)', suggestion: "Remove -v flag to keep volumes." },
+        ],
+        'kubernetes.kubectl': [
+            { regex: /kubectl\s+delete\s+(namespace|ns)\s+/, name: 'delete-namespace', reason: 'kubectl delete namespace removes everything in it', suggestion: "Verify you have the right namespace. Consider using --dry-run=client first." },
+            { regex: /kubectl\s+delete\s+.*--all/, name: 'delete-all', reason: 'kubectl delete --all removes all matching resources', suggestion: "Use specific resource names instead of --all." },
+        ],
+        'kubernetes.helm': [
+            { regex: /helm\s+uninstall/, name: 'uninstall', reason: 'helm uninstall removes the release and its resources', suggestion: "Use --dry-run first to preview." },
+        ],
+        'cloud.aws': [
+            { regex: /aws\s+ec2\s+terminate-instances/, name: 'terminate-ec2', reason: 'Terminates EC2 instances permanently', suggestion: "Use stop-instances instead to preserve the instance." },
+            { regex: /aws\s+s3\s+rm\s+.*--recursive/, name: 's3-rm-recursive', reason: 'Recursively deletes S3 objects', suggestion: "Use --dryrun flag first." },
+            { regex: /aws\s+rds\s+delete-db-instance/, name: 'delete-rds', reason: 'Deletes an RDS instance permanently', suggestion: "Ensure --skip-final-snapshot is NOT set, or take a manual snapshot." },
+        ],
+        'cloud.gcp': [
+            { regex: /gcloud\s+compute\s+instances\s+delete/, name: 'delete-instance', reason: 'Permanently deletes GCE instances', suggestion: "Consider stopping instead of deleting." },
+        ],
+        'cloud.azure': [
+            { regex: /az\s+vm\s+delete/, name: 'delete-vm', reason: 'Permanently deletes Azure VMs', suggestion: "Deallocate instead to preserve the disk." },
+        ],
+        'infrastructure.terraform': [
+            { regex: /terraform\s+destroy/, name: 'destroy', reason: 'terraform destroy removes all managed infrastructure', suggestion: "Use terraform plan -destroy first to review." },
+            { regex: /terraform\s+apply\s+.*-auto-approve/, name: 'auto-approve', reason: 'Auto-approve skips the confirmation prompt', suggestion: "Remove -auto-approve and review the plan." },
+        ],
+        'secrets.vault': [
+            { regex: /vault\s+delete\s+/, name: 'delete-secret', reason: 'vault delete removes secrets permanently', suggestion: "Verify the path and consider backing up first." },
+        ],
+        'platform.github': [
+            { regex: /gh\s+repo\s+delete/, name: 'delete-repo', reason: 'gh repo delete permanently removes a repository', suggestion: "Archive the repo instead if you want to preserve it." },
+        ],
+        'storage.s3': [
+            { regex: /aws\s+s3\s+rb\s+/, name: 'remove-bucket', reason: 'Removes an S3 bucket', suggestion: "Verify the bucket name carefully." },
+        ],
+        'messaging.kafka': [
+            { regex: /kafka-topics.*--delete/, name: 'delete-topic', reason: 'Permanently deletes a Kafka topic and its data', suggestion: "Verify consumers are migrated first." },
+        ],
+        'search.elasticsearch': [
+            { regex: /curl.*DELETE.*\/([\w-]+)($|\s)/, name: 'delete-index', reason: 'Deletes an Elasticsearch index', suggestion: "Take a snapshot backup first." },
+        ],
+        'system.disk': [
+            { regex: /dd\s+.*of=\/dev\//, name: 'dd-device', reason: 'dd to a device overwrites raw disk data', suggestion: "Triple-check the of= target device." },
+            { regex: /mkfs/, name: 'mkfs', reason: 'mkfs formats a filesystem (destroys all data)', suggestion: "Verify the target device/partition." },
+        ],
+    };
+
+    // Heredoc/inline script patterns
+    const HEREDOC_PATTERNS = [
+        { regex: /python[0-9.]*\s+-[A-Za-z]*c\s+["'].*?(shutil\.rmtree|os\.remove|os\.unlink)/, name: 'python-destructive', reason: 'Python inline script contains destructive file operations' },
+        { regex: /bash\s+-c\s+["'].*?(rm\s+-rf|git\s+reset\s+--hard)/, name: 'bash-c-destructive', reason: 'bash -c contains destructive commands' },
+        { regex: /node\s+-e\s+["'].*?(fs\.rmSync|fs\.unlinkSync|rimraf)/, name: 'node-destructive', reason: 'Node inline script contains destructive file operations' },
+        { regex: /ruby\s+-e\s+["'].*?FileUtils\.rm_rf/, name: 'ruby-destructive', reason: 'Ruby inline script contains destructive file operations' },
+    ];
+
+    // Context patterns (things that look dangerous but are data)
+    const DATA_CONTEXT_PATTERNS = [
+        { regex: /^(echo|printf)\s+["']/, name: 'echo-string', desc: 'Pattern appears inside a print statement (data, not code)' },
+        { regex: /^grep\s+["']/, name: 'grep-pattern', desc: 'Pattern is a search term for grep (data, not code)' },
+        { regex: /^(cat|tee)\s+<</, name: 'heredoc-write', desc: 'Pattern is inside a heredoc being written to a file' },
+        { regex: /^(rg|ag|ack)\s+["']/, name: 'search-pattern', desc: 'Pattern is a search term (data, not code)' },
+    ];
+
+
+    /* ===========================================
+       EVALUATION ENGINE
+       =========================================== */
+    function evaluate(command) {
+        if (!command.trim()) return null;
+
+        const cmd = command.trim();
+        const normalized = normalizeCommand(cmd);
+        const trace = [];
+        let totalUs = 0;
+
+        // Stage 0: Quick reject
+        const quickRejectStart = performance.now();
+        const hasTrigger = quickRejectCheck(normalized);
+        const quickRejectUs = Math.round((performance.now() - quickRejectStart) * 1000);
+        totalUs += quickRejectUs;
+
+        if (!hasTrigger) {
+            trace.push({ time: fmtUs(quickRejectUs), step: 'Quick reject: no trigger keywords found', cls: 'pass' });
+            trace.push({ time: fmtUs(totalUs), step: 'Total → ALLOW (fast path)', cls: 'pass' });
+            return { decision: 'allow', reason: 'No trigger keywords detected — command bypasses regex matching entirely.', trace, normalized, fastPath: true };
+        }
+
+        trace.push({ time: fmtUs(quickRejectUs), step: `Quick reject: passed (contains trigger keyword)`, cls: 'skip' });
+
+        // Stage 1: Normalize
+        const normUs = Math.round(Math.random() * 3 + 1);
+        totalUs += normUs;
+        trace.push({ time: fmtUs(normUs), step: `Normalize: "${normalized}"`, cls: 'skip' });
+
+        // Stage 1.5: Context classification
+        if (state.contextClassification) {
+            const contextUs = Math.round(Math.random() * 5 + 2);
+            totalUs += contextUs;
+            const dataCtx = DATA_CONTEXT_PATTERNS.find(p => p.regex.test(normalized));
+            if (dataCtx) {
+                trace.push({ time: fmtUs(contextUs), step: `Context: ${dataCtx.name} — classified as DATA`, cls: 'pass' });
+                trace.push({ time: fmtUs(totalUs), step: 'Total → ALLOW (data context)', cls: 'pass' });
+                return { decision: 'allow', reason: dataCtx.desc, trace, normalized, contextSkip: true, contextName: dataCtx.name };
+            }
+            trace.push({ time: fmtUs(contextUs), step: 'Context: classified as Executed', cls: 'skip' });
+        }
+
+        // Stage 2: Safe patterns
+        const safeUs = Math.round(Math.random() * 20 + 5);
+        totalUs += safeUs;
+        const safeMatch = SAFE_PATTERNS.find(p => {
+            if (p.negative && p.negative.test(normalized)) return false;
+            return p.regex.test(normalized);
+        });
+        if (safeMatch) {
+            trace.push({ time: fmtUs(safeUs), step: `Safe patterns: MATCH "${safeMatch.name}"`, cls: 'pass' });
+            trace.push({ time: fmtUs(totalUs), step: 'Total → ALLOW (safe pattern)', cls: 'pass' });
+            return { decision: 'allow', reason: safeMatch.desc, trace, normalized, safeName: safeMatch.name };
+        }
+        trace.push({ time: fmtUs(safeUs), step: `Safe patterns: no match`, cls: 'skip' });
+
+        // Stage 3: Destructive patterns
+        const destUs = Math.round(Math.random() * 25 + 8);
+        totalUs += destUs;
+
+        for (const [packId, patterns] of Object.entries(DESTRUCTIVE_PATTERNS)) {
+            if (!state.enabledPacks.has(packId)) continue;
+            for (const pat of patterns) {
+                if (pat.regex.test(normalized)) {
+                    trace.push({ time: fmtUs(destUs), step: `Destructive patterns: MATCH "${packId}:${pat.name}"`, cls: 'fail' });
+                    trace.push({ time: fmtUs(totalUs), step: 'Total → BLOCK', cls: 'fail' });
+                    return { decision: 'block', reason: pat.reason, suggestion: pat.suggestion, pack: packId, rule: pat.name, trace, normalized };
+                }
+            }
+        }
+        trace.push({ time: fmtUs(destUs), step: 'Destructive patterns: no match', cls: 'skip' });
+
+        // Stage 4: Heredoc scanning
+        if (state.heredocEnabled) {
+            const heredocUs = Math.round(Math.random() * 200 + 50);
+            totalUs += heredocUs;
+            const heredocMatch = HEREDOC_PATTERNS.find(p => p.regex.test(normalized));
+            if (heredocMatch) {
+                trace.push({ time: fmtUs(heredocUs), step: `Heredoc scan: MATCH "${heredocMatch.name}"`, cls: 'fail' });
+                trace.push({ time: fmtUs(totalUs), step: 'Total → BLOCK (heredoc)', cls: 'fail' });
+                return { decision: 'block', reason: heredocMatch.reason, suggestion: 'Review the inline script for destructive operations.', pack: 'heredoc', rule: heredocMatch.name, trace, normalized };
+            }
+            trace.push({ time: fmtUs(heredocUs), step: 'Heredoc scan: no match', cls: 'skip' });
+        }
+
+        // Default allow
+        trace.push({ time: fmtUs(totalUs), step: 'Total → ALLOW (no match)', cls: 'pass' });
+        return { decision: 'allow', reason: 'No destructive pattern matched. Command is allowed by default.', trace, normalized };
+    }
+
+    function normalizeCommand(cmd) {
+        // Strip absolute paths from git and rm binaries
+        return cmd.replace(/\/(?:usr\/(?:local\/)?)?(?:s?bin)\/(git|rm)\b/g, '$1');
+    }
+
+    function quickRejectCheck(cmd) {
+        const triggers = ['git', 'rm ', 'rm\t', 'docker', 'kubectl', 'helm', 'terraform', 'aws ', 'gcloud', 'az ', 'vault', 'gh ', 'DROP', 'TRUNCATE', 'FLUSH', 'dropdb', 'dd ', 'mkfs', 'python', 'bash -c', 'node -e', 'ruby -e', 'kafka', 'curl', 'drop'];
+        const lower = cmd.toLowerCase();
+        return triggers.some(t => lower.includes(t.toLowerCase()));
+    }
+
+    function fmtUs(us) {
+        if (us < 1000) return `${us}μs`;
+        return `${(us / 1000).toFixed(1)}ms`;
+    }
+
+    /* ===========================================
+       EXAMPLE COMMANDS
+       =========================================== */
+    const EXAMPLES = [
+        { cmd: 'git reset --hard HEAD~3', tag: 'block' },
+        { cmd: 'git push --force origin main', tag: 'block' },
+        { cmd: 'rm -rf ./src', tag: 'block' },
+        { cmd: 'git clean -fd', tag: 'block' },
+        { cmd: 'git checkout -- .', tag: 'block' },
+        { cmd: 'docker system prune', tag: 'block' },
+        { cmd: 'kubectl delete namespace production', tag: 'block' },
+        { cmd: 'terraform destroy', tag: 'block' },
+        { cmd: 'python -c "import shutil; shutil.rmtree(\'.\')"', tag: 'block' },
+        { cmd: 'git status', tag: 'allow' },
+        { cmd: 'git checkout -b feature/new', tag: 'allow' },
+        { cmd: 'git push --force-with-lease', tag: 'allow' },
+        { cmd: 'git restore --staged file.txt', tag: 'allow' },
+        { cmd: 'git clean -n', tag: 'allow' },
+        { cmd: 'grep "git reset --hard" docs.md', tag: 'allow' },
+        { cmd: 'npm install', tag: 'allow' },
+        { cmd: 'echo "Never run rm -rf /"', tag: 'allow' },
+    ];
+
+    /* ===========================================
+       RENDER
+       =========================================== */
+    function renderExamples() {
+        const container = document.getElementById('examples');
+        container.innerHTML = EXAMPLES.map(ex => `
+            <button class="example-cmd" onclick="tryCommand('${ex.cmd.replace(/'/g, "\\'")}')">
+                <span class="tag ${ex.tag === 'block' ? 'tag-block' : 'tag-allow'}">${ex.tag === 'block' ? 'BLOCK' : 'ALLOW'}</span>
+                ${escHtml(ex.cmd)}
+            </button>
+        `).join('');
+    }
+
+    function renderPacks() {
+        const container = document.getElementById('packChips');
+        container.innerHTML = ALL_PACKS.map(p => `
+            <button class="pack-chip ${state.enabledPacks.has(p) ? 'active' : ''}" onclick="togglePack('${p}')">
+                ${p}
+            </button>
+        `).join('');
+    }
+
+    function renderResult(result) {
+        const area = document.getElementById('resultArea');
+        document.getElementById('welcome').style.display = 'none';
+
+        if (!result) {
+            area.innerHTML = '<div class="welcome" id="welcome"><div class="welcome-icon">&#128737;</div><h3>DCG Command Simulator</h3><p>Type any shell command above to see if DCG would block or allow it.</p></div>';
+            return;
+        }
+
+        let html = '';
+
+        if (result.decision === 'block') {
+            html += `
+                <div class="result-box result-blocked">
+                    <div class="result-header">
+                        <div class="result-icon">&#x2716;</div>
+                        <div class="result-title">BLOCKED</div>
+                    </div>
+                    <div class="result-body">
+                        <dl>
+                            <dt>Command</dt>
+                            <dd><code>${escHtml(result.normalized)}</code></dd>
+                            <dt>Pack : Rule</dt>
+                            <dd><code>${escHtml(result.pack)}:${escHtml(result.rule)}</code></dd>
+                            <dt>Reason</dt>
+                            <dd>${escHtml(result.reason)}</dd>
+                        </dl>
+                        ${result.suggestion ? `<div class="suggestion"><strong>Tip:</strong> ${escHtml(result.suggestion)}</div>` : ''}
+                    </div>
+                </div>
+            `;
+        } else {
+            let detail = result.reason;
+            if (result.fastPath) detail = 'No trigger keywords (git, rm, docker, etc.) found — command skips regex entirely. ~99% of commands take this path.';
+            if (result.contextSkip) detail = `Context classification: "${result.contextName}" — the dangerous pattern appears as data, not executed code.`;
+            if (result.safeName) detail = `Matched safe pattern "${result.safeName}": ${result.reason}`;
+
+            html += `
+                <div class="result-box result-allowed">
+                    <div class="result-header">
+                        <div class="result-icon">&#x2714;</div>
+                        <div class="result-title">ALLOWED</div>
+                    </div>
+                    <div class="result-body">
+                        <dl>
+                            <dt>Command</dt>
+                            <dd><code>${escHtml(result.normalized)}</code></dd>
+                            <dt>Why allowed</dt>
+                            <dd>${escHtml(detail)}</dd>
+                        </dl>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Evaluation trace
+        if (state.showTrace && result.trace.length > 0) {
+            html += `
+                <div class="trace-box">
+                    <div class="trace-header">Evaluation Trace</div>
+                    <div class="trace-body">
+                        ${result.trace.map(t => `
+                            <div class="trace-line">
+                                <span class="trace-time">[${t.time}]</span>
+                                <span class="trace-${t.cls}">${escHtml(t.step)}</span>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `;
+        }
+
+        area.innerHTML = html;
+    }
+
+    /* ===========================================
+       UPDATE LOOP
+       =========================================== */
+    function updateAll() {
+        state.heredocEnabled = document.getElementById('toggleHeredoc').checked;
+        state.contextClassification = document.getElementById('toggleContext').checked;
+        state.showTrace = document.getElementById('toggleTrace').checked;
+
+        const result = evaluate(state.command);
+        renderResult(result);
+        updatePrompt(result);
+    }
+
+    function updatePrompt(result) {
+        const el = document.getElementById('promptOutput');
+        if (!result) {
+            el.textContent = 'Type a command above to generate a dcg evaluation prompt...';
+            return;
+        }
+
+        const parts = [`Evaluate the command "${state.command}" using dcg (Destructive Command Guard).`];
+
+        if (result.decision === 'block') {
+            parts.push(`This would be BLOCKED by the ${result.pack}:${result.rule} rule because: ${result.reason}.`);
+            if (result.suggestion) parts.push(`Suggested alternative: ${result.suggestion}`);
+        } else {
+            parts.push(`This would be ALLOWED.`);
+            if (result.safeName) parts.push(`It matches the safe pattern "${result.safeName}".`);
+            if (result.fastPath) parts.push(`It bypasses regex matching entirely (no trigger keywords).`);
+            if (result.contextSkip) parts.push(`Context classification identifies it as data, not executable code.`);
+        }
+
+        const packList = [...state.enabledPacks].join(', ');
+        if (packList !== [...DEFAULT_PACKS].join(', ')) {
+            parts.push(`Enabled packs: ${packList}.`);
+        }
+
+        el.textContent = parts.join(' ');
+    }
+
+    /* ===========================================
+       INTERACTIONS
+       =========================================== */
+    function tryCommand(cmd) {
+        document.getElementById('cmdInput').value = cmd;
+        state.command = cmd;
+        updateAll();
+    }
+
+    function togglePack(packId) {
+        if (state.enabledPacks.has(packId)) {
+            state.enabledPacks.delete(packId);
+        } else {
+            state.enabledPacks.add(packId);
+        }
+        renderPacks();
+        updateAll();
+    }
+
+    function setProfile(profile) {
+        state.profile = profile;
+        document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+        event.target.classList.add('active');
+
+        if (profile === 'strict') {
+            state.enabledPacks = new Set(ALL_PACKS);
+        } else if (profile === 'permissive') {
+            state.enabledPacks = new Set(['core.git', 'core.filesystem']);
+        } else {
+            state.enabledPacks = new Set(DEFAULT_PACKS);
+        }
+
+        renderPacks();
+        updateAll();
+    }
+
+    function copyPrompt() {
+        const text = document.getElementById('promptOutput').textContent;
+        navigator.clipboard.writeText(text).then(() => {
+            const btn = document.getElementById('copyBtn');
+            btn.textContent = 'Copied!';
+            btn.classList.add('copied');
+            setTimeout(() => {
+                btn.textContent = 'Copy';
+                btn.classList.remove('copied');
+            }, 1500);
+        });
+    }
+
+    function escHtml(str) {
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    /* ===========================================
+       INIT
+       =========================================== */
+    const input = document.getElementById('cmdInput');
+
+    // Evaluate on every keyup (live)
+    input.addEventListener('input', () => {
+        state.command = input.value;
+        updateAll();
+    });
+
+    // Also evaluate on Enter
+    input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            state.command = input.value;
+            updateAll();
+        }
+    });
+
+    renderExamples();
+    renderPacks();
+
+    // Focus input on load
+    input.focus();
+    </script>
+</body>
+</html>

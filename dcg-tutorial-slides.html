@@ -1,0 +1,1477 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DCG — Destructive Command Guard</title>
+
+    <!-- Fonts: JetBrains Mono for terminal feel, plus DM Sans for body -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <style>
+        /* ===========================================
+           THEME: DevTerminal
+           A dark, focused terminal aesthetic with
+           green/cyan accents evoking security tooling.
+           =========================================== */
+        :root {
+            --bg-primary: #0c0e14;
+            --bg-secondary: #12151f;
+            --bg-card: #161a26;
+            --bg-terminal: #0a0d12;
+            --text-primary: #e4e8f1;
+            --text-secondary: #7a8299;
+            --text-dim: #4a5068;
+            --accent: #00e5a0;
+            --accent-glow: rgba(0, 229, 160, 0.15);
+            --accent-bright: #33ffbd;
+            --danger: #ff4d6a;
+            --danger-glow: rgba(255, 77, 106, 0.15);
+            --warning: #ffc145;
+            --safe: #00e5a0;
+            --blue: #5b8def;
+            --purple: #a78bfa;
+
+            --font-display: 'JetBrains Mono', monospace;
+            --font-body: 'DM Sans', sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+
+            --slide-padding: clamp(2rem, 5vw, 5rem);
+            --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+            --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+            --duration-normal: 0.7s;
+        }
+
+        /* ===========================================
+           RESET & BASE
+           =========================================== */
+        *, *::before, *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html {
+            scroll-behavior: smooth;
+            scroll-snap-type: y mandatory;
+            font-size: 16px;
+        }
+
+        body {
+            font-family: var(--font-body);
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            overflow-x: hidden;
+            line-height: 1.6;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* ===========================================
+           PROGRESS BAR (top of viewport)
+           =========================================== */
+        .progress-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--accent), var(--blue));
+            z-index: 1000;
+            transition: width 0.3s ease;
+            box-shadow: 0 0 12px var(--accent-glow);
+        }
+
+        /* ===========================================
+           SLIDE COUNTER (bottom-right)
+           =========================================== */
+        .slide-counter {
+            position: fixed;
+            bottom: 1.5rem;
+            right: 2rem;
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            z-index: 100;
+            letter-spacing: 0.05em;
+        }
+
+        /* ===========================================
+           NAVIGATION DOTS (right side)
+           =========================================== */
+        .nav-dots {
+            position: fixed;
+            right: 1.5rem;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+            z-index: 100;
+        }
+
+        .nav-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--text-dim);
+            border: none;
+            cursor: pointer;
+            transition: all 0.3s var(--ease-out-expo);
+            padding: 0;
+        }
+
+        .nav-dot:hover {
+            background: var(--text-secondary);
+            transform: scale(1.4);
+        }
+
+        .nav-dot.active {
+            background: var(--accent);
+            box-shadow: 0 0 8px var(--accent-glow);
+            transform: scale(1.3);
+        }
+
+        /* ===========================================
+           KEYBOARD HINT (bottom-left)
+           =========================================== */
+        .keyboard-hint {
+            position: fixed;
+            bottom: 1.5rem;
+            left: 2rem;
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            color: var(--text-dim);
+            z-index: 100;
+            display: flex;
+            gap: 0.5rem;
+            align-items: center;
+            opacity: 0.6;
+            transition: opacity 2s ease;
+        }
+
+        .keyboard-hint.faded { opacity: 0; }
+
+        .key {
+            display: inline-block;
+            border: 1px solid var(--text-dim);
+            border-radius: 3px;
+            padding: 0.1em 0.4em;
+            font-size: 0.65rem;
+        }
+
+        /* ===========================================
+           SLIDE CONTAINER
+           =========================================== */
+        .slide {
+            min-height: 100vh;
+            padding: var(--slide-padding);
+            scroll-snap-align: start;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .slide-inner {
+            max-width: 1100px;
+            margin: 0 auto;
+            width: 100%;
+        }
+
+        /* ===========================================
+           BACKGROUNDS
+           =========================================== */
+        .bg-grid {
+            background-image:
+                linear-gradient(rgba(0, 229, 160, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0, 229, 160, 0.03) 1px, transparent 1px);
+            background-size: 40px 40px;
+        }
+
+        .bg-gradient {
+            background:
+                radial-gradient(ellipse at 20% 50%, rgba(0, 229, 160, 0.06) 0%, transparent 60%),
+                radial-gradient(ellipse at 80% 80%, rgba(91, 141, 239, 0.04) 0%, transparent 50%),
+                var(--bg-primary);
+        }
+
+        .bg-danger-gradient {
+            background:
+                radial-gradient(ellipse at 50% 50%, rgba(255, 77, 106, 0.06) 0%, transparent 60%),
+                var(--bg-primary);
+        }
+
+        /* ===========================================
+           TYPOGRAPHY
+           =========================================== */
+        h1, h2, h3 {
+            font-family: var(--font-display);
+            font-weight: 600;
+            line-height: 1.2;
+            letter-spacing: -0.02em;
+        }
+
+        h1 { font-size: clamp(2.2rem, 5vw, 3.5rem); }
+        h2 { font-size: clamp(1.6rem, 3.5vw, 2.4rem); }
+        h3 { font-size: clamp(1.1rem, 2vw, 1.4rem); }
+
+        .subtitle {
+            font-size: clamp(1rem, 2vw, 1.3rem);
+            color: var(--text-secondary);
+            margin-top: 1rem;
+            font-weight: 300;
+        }
+
+        .label {
+            font-family: var(--font-mono);
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.15em;
+            color: var(--accent);
+            margin-bottom: 1rem;
+            display: block;
+        }
+
+        .big-number {
+            font-family: var(--font-display);
+            font-size: clamp(3rem, 8vw, 6rem);
+            font-weight: 700;
+            background: linear-gradient(135deg, var(--accent), var(--blue));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            line-height: 1;
+        }
+
+        /* ===========================================
+           TERMINAL BLOCK
+           =========================================== */
+        .terminal {
+            background: var(--bg-terminal);
+            border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 10px;
+            padding: 0;
+            margin: 1.5rem 0;
+            overflow: hidden;
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            line-height: 1.7;
+        }
+
+        .terminal-bar {
+            display: flex;
+            align-items: center;
+            padding: 0.6rem 1rem;
+            background: rgba(255,255,255,0.03);
+            border-bottom: 1px solid rgba(255,255,255,0.04);
+            gap: 0.4rem;
+        }
+
+        .terminal-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+        }
+
+        .terminal-dot.red { background: #ff5f57; }
+        .terminal-dot.yellow { background: #ffbd2e; }
+        .terminal-dot.green { background: #28c840; }
+
+        .terminal-title {
+            margin-left: 0.8rem;
+            font-size: 0.7rem;
+            color: var(--text-dim);
+        }
+
+        .terminal-body {
+            padding: 1.2rem 1.5rem;
+            overflow-x: auto;
+        }
+
+        .terminal-line {
+            white-space: pre;
+            display: block;
+        }
+
+        .prompt { color: var(--accent); }
+        .cmd { color: var(--text-primary); }
+        .comment { color: var(--text-dim); font-style: italic; }
+        .blocked { color: var(--danger); }
+        .allowed { color: var(--safe); }
+        .output { color: var(--text-secondary); }
+        .str { color: var(--warning); }
+        .flag { color: var(--blue); }
+        .dim { color: var(--text-dim); }
+
+        /* ===========================================
+           CARDS & GRID
+           =========================================== */
+        .card-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 1.2rem;
+            margin-top: 1.5rem;
+        }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid rgba(255,255,255,0.05);
+            border-radius: 10px;
+            padding: 1.5rem;
+            transition: all 0.3s var(--ease-out-expo);
+        }
+
+        .card:hover {
+            border-color: rgba(0, 229, 160, 0.2);
+            transform: translateY(-2px);
+            box-shadow: 0 8px 30px rgba(0,0,0,0.3);
+        }
+
+        .card-icon {
+            font-size: 1.8rem;
+            margin-bottom: 0.8rem;
+            display: block;
+        }
+
+        .card h3 {
+            font-size: 1rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .card p {
+            font-size: 0.88rem;
+            color: var(--text-secondary);
+            line-height: 1.5;
+        }
+
+        /* ===========================================
+           FEATURE TABLE
+           =========================================== */
+        .feature-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 1.5rem;
+            font-size: 0.9rem;
+        }
+
+        .feature-table th {
+            font-family: var(--font-mono);
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: var(--accent);
+            text-align: left;
+            padding: 0.8rem 1rem;
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+        }
+
+        .feature-table td {
+            padding: 0.7rem 1rem;
+            border-bottom: 1px solid rgba(255,255,255,0.03);
+            color: var(--text-secondary);
+        }
+
+        .feature-table tr:hover td {
+            background: rgba(0, 229, 160, 0.03);
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 0.15em 0.5em;
+            border-radius: 4px;
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            font-weight: 500;
+        }
+
+        .badge-danger {
+            background: rgba(255, 77, 106, 0.15);
+            color: var(--danger);
+            border: 1px solid rgba(255, 77, 106, 0.3);
+        }
+
+        .badge-safe {
+            background: rgba(0, 229, 160, 0.12);
+            color: var(--safe);
+            border: 1px solid rgba(0, 229, 160, 0.3);
+        }
+
+        .badge-warn {
+            background: rgba(255, 193, 69, 0.12);
+            color: var(--warning);
+            border: 1px solid rgba(255, 193, 69, 0.3);
+        }
+
+        .badge-blue {
+            background: rgba(91, 141, 239, 0.12);
+            color: var(--blue);
+            border: 1px solid rgba(91, 141, 239, 0.3);
+        }
+
+        /* ===========================================
+           PACK PILLS
+           =========================================== */
+        .pack-cloud {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin-top: 1.2rem;
+        }
+
+        .pack-pill {
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            padding: 0.3em 0.7em;
+            border-radius: 20px;
+            border: 1px solid rgba(255,255,255,0.08);
+            background: rgba(255,255,255,0.02);
+            color: var(--text-secondary);
+            transition: all 0.3s ease;
+            cursor: default;
+        }
+
+        .pack-pill:hover {
+            border-color: var(--accent);
+            color: var(--accent);
+            background: var(--accent-glow);
+        }
+
+        .pack-pill.highlight {
+            border-color: var(--accent);
+            color: var(--accent);
+        }
+
+        /* ===========================================
+           TWO COLUMN LAYOUT
+           =========================================== */
+        .two-col {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2.5rem;
+            align-items: start;
+        }
+
+        /* ===========================================
+           STAT ROW
+           =========================================== */
+        .stat-row {
+            display: flex;
+            gap: 3rem;
+            margin: 2rem 0;
+            flex-wrap: wrap;
+        }
+
+        .stat {
+            text-align: center;
+        }
+
+        .stat-value {
+            font-family: var(--font-display);
+            font-size: 2.5rem;
+            font-weight: 700;
+            color: var(--accent);
+        }
+
+        .stat-label {
+            font-size: 0.8rem;
+            color: var(--text-dim);
+            margin-top: 0.2rem;
+        }
+
+        /* ===========================================
+           ARCHITECTURE DIAGRAM
+           =========================================== */
+        .arch-flow {
+            display: flex;
+            align-items: center;
+            gap: 0;
+            margin: 2rem 0;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .arch-box {
+            background: var(--bg-card);
+            border: 1px solid rgba(255,255,255,0.08);
+            border-radius: 8px;
+            padding: 1rem 1.2rem;
+            text-align: center;
+            min-width: 120px;
+        }
+
+        .arch-box h4 {
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            color: var(--accent);
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            margin-bottom: 0.3rem;
+        }
+
+        .arch-box p {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        .arch-arrow {
+            font-size: 1.5rem;
+            color: var(--text-dim);
+            margin: 0 0.5rem;
+        }
+
+        /* ===========================================
+           VERDICT SECTION (final slide)
+           =========================================== */
+        .verdict-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1.5rem;
+            margin-top: 2rem;
+        }
+
+        .verdict-yes {
+            background: rgba(0, 229, 160, 0.05);
+            border: 1px solid rgba(0, 229, 160, 0.15);
+            border-radius: 10px;
+            padding: 1.5rem;
+        }
+
+        .verdict-no {
+            background: rgba(255, 193, 69, 0.05);
+            border: 1px solid rgba(255, 193, 69, 0.15);
+            border-radius: 10px;
+            padding: 1.5rem;
+        }
+
+        .verdict-yes h3 { color: var(--safe); }
+        .verdict-no h3 { color: var(--warning); }
+
+        .verdict-list {
+            list-style: none;
+            margin-top: 0.8rem;
+        }
+
+        .verdict-list li {
+            font-size: 0.88rem;
+            color: var(--text-secondary);
+            padding: 0.3rem 0;
+            padding-left: 1.3rem;
+            position: relative;
+        }
+
+        .verdict-list li::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 0.65rem;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+        }
+
+        .verdict-yes .verdict-list li::before { background: var(--safe); }
+        .verdict-no .verdict-list li::before { background: var(--warning); }
+
+        /* ===========================================
+           ANIMATIONS
+           =========================================== */
+        .reveal {
+            opacity: 0;
+            transform: translateY(25px);
+            transition: opacity var(--duration-normal) var(--ease-out-expo),
+                        transform var(--duration-normal) var(--ease-out-expo);
+        }
+
+        .slide.visible .reveal {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .reveal-delay-1 { transition-delay: 0.1s; }
+        .reveal-delay-2 { transition-delay: 0.2s; }
+        .reveal-delay-3 { transition-delay: 0.3s; }
+        .reveal-delay-4 { transition-delay: 0.4s; }
+        .reveal-delay-5 { transition-delay: 0.5s; }
+        .reveal-delay-6 { transition-delay: 0.6s; }
+
+        /* Typing effect for terminal */
+        .typewriter {
+            overflow: hidden;
+            white-space: pre;
+            width: 0;
+            animation: typing 1.5s var(--ease-out-expo) forwards;
+        }
+
+        .slide.visible .typewriter {
+            animation: typing 1.5s var(--ease-out-expo) forwards;
+        }
+
+        @keyframes typing {
+            from { width: 0; }
+            to { width: 100%; }
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+
+        .cursor-blink::after {
+            content: '|';
+            animation: blink 1s step-end infinite;
+            color: var(--accent);
+        }
+
+        /* Glow pulse for danger elements */
+        @keyframes dangerPulse {
+            0%, 100% { box-shadow: 0 0 0px rgba(255, 77, 106, 0); }
+            50% { box-shadow: 0 0 20px rgba(255, 77, 106, 0.3); }
+        }
+
+        .danger-pulse {
+            animation: dangerPulse 2s ease infinite;
+        }
+
+        /* Scanline overlay for terminal feel */
+        .scanlines::after {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: repeating-linear-gradient(
+                0deg,
+                transparent,
+                transparent 2px,
+                rgba(0, 0, 0, 0.03) 2px,
+                rgba(0, 0, 0, 0.03) 4px
+            );
+            pointer-events: none;
+        }
+
+        /* ===========================================
+           RESPONSIVE
+           =========================================== */
+        @media (max-width: 768px) {
+            .two-col { grid-template-columns: 1fr; }
+            .verdict-grid { grid-template-columns: 1fr; }
+            .nav-dots, .keyboard-hint { display: none; }
+            .stat-row { gap: 1.5rem; }
+            .arch-flow { flex-direction: column; }
+            .arch-arrow { transform: rotate(90deg); }
+            .card-grid { grid-template-columns: 1fr; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .reveal {
+                transition: opacity 0.3s ease;
+                transform: none !important;
+            }
+            html { scroll-snap-type: none; }
+        }
+
+        /* ===========================================
+           HORIZONTAL RULE / DIVIDER
+           =========================================== */
+        .divider {
+            height: 1px;
+            background: linear-gradient(90deg, transparent, rgba(0,229,160,0.2), transparent);
+            margin: 2rem 0;
+        }
+
+        /* ===========================================
+           INSTALL BLOCK (copy-able)
+           =========================================== */
+        .install-cmd {
+            background: var(--bg-terminal);
+            border: 1px solid rgba(0, 229, 160, 0.2);
+            border-radius: 8px;
+            padding: 1rem 1.5rem;
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            color: var(--accent);
+            margin: 1.5rem 0;
+            position: relative;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .install-cmd:hover {
+            border-color: var(--accent);
+            box-shadow: 0 0 20px var(--accent-glow);
+        }
+
+        .install-cmd .copy-hint {
+            position: absolute;
+            right: 1rem;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 0.7rem;
+            color: var(--text-dim);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Progress Bar -->
+    <div class="progress-bar" id="progressBar"></div>
+
+    <!-- Navigation Dots -->
+    <nav class="nav-dots" id="navDots"></nav>
+
+    <!-- Keyboard Hint -->
+    <div class="keyboard-hint" id="keyHint">
+        <span class="key">&uarr;</span><span class="key">&darr;</span> or <span class="key">Space</span> to navigate
+    </div>
+
+    <!-- Slide Counter -->
+    <div class="slide-counter" id="slideCounter"></div>
+
+    <!-- ============================================
+         SLIDE 1: TITLE
+         ============================================ -->
+    <section class="slide bg-grid" id="slide-1">
+        <div class="slide-inner" style="text-align:center;">
+            <span class="label reveal" style="color:var(--text-dim);letter-spacing:0.25em;">INTRODUCING</span>
+            <h1 class="reveal reveal-delay-1" style="margin-top:0.5rem;">
+                <span style="color:var(--accent);">dcg</span>
+            </h1>
+            <p class="subtitle reveal reveal-delay-2" style="max-width:700px;margin:1rem auto 0;">
+                Destructive Command Guard
+            </p>
+            <p class="reveal reveal-delay-3" style="color:var(--text-dim);font-size:0.95rem;margin-top:1.5rem;max-width:600px;margin-left:auto;margin-right:auto;">
+                A high-performance hook that blocks destructive commands from AI coding agents <em>before</em> they execute &mdash; protecting your work from accidental deletion.
+            </p>
+            <div class="stat-row reveal reveal-delay-4" style="justify-content:center;margin-top:2.5rem;">
+                <div class="stat">
+                    <div class="stat-value">485+</div>
+                    <div class="stat-label">GitHub Stars</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-value">49+</div>
+                    <div class="stat-label">Security Packs</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-value">&lt;1ms</div>
+                    <div class="stat-label">Latency</div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================================
+         SLIDE 2: THE PROBLEM
+         ============================================ -->
+    <section class="slide bg-danger-gradient" id="slide-2">
+        <div class="slide-inner">
+            <span class="label reveal" style="color:var(--danger);">THE PROBLEM</span>
+            <h2 class="reveal reveal-delay-1">AI agents break things.</h2>
+            <p class="subtitle reveal reveal-delay-2" style="max-width:650px;">
+                Claude, Copilot, Gemini, and other coding agents are powerful &mdash; but they occasionally run catastrophic commands that destroy hours of uncommitted work in seconds.
+            </p>
+
+            <div class="terminal reveal reveal-delay-3" style="margin-top:2rem;">
+                <div class="terminal-bar">
+                    <span class="terminal-dot red"></span>
+                    <span class="terminal-dot yellow"></span>
+                    <span class="terminal-dot green"></span>
+                    <span class="terminal-title">Real scenarios that happen to developers</span>
+                </div>
+                <div class="terminal-body">
+<span class="terminal-line"><span class="comment"># "Let me clean up the build artifacts"</span></span>
+<span class="terminal-line"><span class="prompt">$ </span><span class="blocked">rm -rf ./src</span>          <span class="comment"># typo: deleted your entire source code</span></span>
+<span class="terminal-line"></span>
+<span class="terminal-line"><span class="comment"># "I'll reset to the last commit"</span></span>
+<span class="terminal-line"><span class="prompt">$ </span><span class="blocked">git reset --hard</span>      <span class="comment"># destroys ALL uncommitted changes</span></span>
+<span class="terminal-line"></span>
+<span class="terminal-line"><span class="comment"># "Let me fix the merge conflict"</span></span>
+<span class="terminal-line"><span class="prompt">$ </span><span class="blocked">git checkout -- .</span>     <span class="comment"># discards every modification</span></span>
+<span class="terminal-line"></span>
+<span class="terminal-line"><span class="comment"># "I'll clean up untracked files"</span></span>
+<span class="terminal-line"><span class="prompt">$ </span><span class="blocked">git clean -fd</span>         <span class="comment"># permanently deletes untracked files</span></span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================================
+         SLIDE 3: THE SOLUTION
+         ============================================ -->
+    <section class="slide bg-gradient" id="slide-3">
+        <div class="slide-inner">
+            <span class="label reveal">THE SOLUTION</span>
+            <h2 class="reveal reveal-delay-1">dcg intercepts before execution.</h2>
+            <p class="subtitle reveal reveal-delay-2" style="max-width:650px;">
+                It hooks into your AI agent's command pipeline and blocks destructive operations with clear explanations and safer alternatives.
+            </p>
+
+            <div class="terminal reveal reveal-delay-3" style="margin-top:2rem;">
+                <div class="terminal-bar">
+                    <span class="terminal-dot red"></span>
+                    <span class="terminal-dot yellow"></span>
+                    <span class="terminal-dot green"></span>
+                    <span class="terminal-title">dcg in action</span>
+                </div>
+                <div class="terminal-body">
+<span class="terminal-line"><span class="comment"># AI agent tries to run:</span></span>
+<span class="terminal-line"><span class="prompt">$ </span><span class="cmd">git reset --hard HEAD~5</span></span>
+<span class="terminal-line"></span>
+<span class="terminal-line"><span class="dim">════════════════════════════════════════════════════════════════</span></span>
+<span class="terminal-line"><span class="blocked">  BLOCKED</span>  <span class="dim">dcg</span></span>
+<span class="terminal-line"><span class="dim">────────────────────────────────────────────────────────────────</span></span>
+<span class="terminal-line"><span class="output">  Reason:  git reset --hard destroys uncommitted changes</span></span>
+<span class="terminal-line"></span>
+<span class="terminal-line"><span class="output">  Command: git reset --hard HEAD~5</span></span>
+<span class="terminal-line"></span>
+<span class="terminal-line"><span class="allowed">  Tip: Consider using 'git stash' first to save your changes.</span></span>
+<span class="terminal-line"><span class="dim">════════════════════════════════════════════════════════════════</span></span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================================
+         SLIDE 4: HOW IT WORKS (Architecture)
+         ============================================ -->
+    <section class="slide bg-grid" id="slide-4">
+        <div class="slide-inner">
+            <span class="label reveal">ARCHITECTURE</span>
+            <h2 class="reveal reveal-delay-1">How dcg works</h2>
+            <p class="subtitle reveal reveal-delay-2" style="max-width:650px;">
+                Written in Rust with SIMD-accelerated filtering. Every bash command passes through the hook &mdash; so performance is critical.
+            </p>
+
+            <div class="arch-flow reveal reveal-delay-3" style="margin-top:2.5rem;">
+                <div class="arch-box">
+                    <h4>Parse JSON</h4>
+                    <p>Read hook input</p>
+                </div>
+                <div class="arch-arrow">&rarr;</div>
+                <div class="arch-box">
+                    <h4>Normalize</h4>
+                    <p>Strip paths</p>
+                </div>
+                <div class="arch-arrow">&rarr;</div>
+                <div class="arch-box">
+                    <h4>Quick Reject</h4>
+                    <p>O(n) substring</p>
+                </div>
+                <div class="arch-arrow">&rarr;</div>
+                <div class="arch-box" style="border-color:rgba(0,229,160,0.3);">
+                    <h4 style="color:var(--safe);">Safe Check</h4>
+                    <p>Allowlist first</p>
+                </div>
+                <div class="arch-arrow">&rarr;</div>
+                <div class="arch-box" style="border-color:rgba(255,77,106,0.3);">
+                    <h4 style="color:var(--danger);">Block Check</h4>
+                    <p>Deny if match</p>
+                </div>
+            </div>
+
+            <div class="card-grid reveal reveal-delay-4" style="margin-top:2rem;">
+                <div class="card">
+                    <div class="card-icon">&#9889;</div>
+                    <h3>Quick Reject Filter</h3>
+                    <p>99%+ of commands (ls, cat, npm, etc.) bypass regex entirely. Only commands containing trigger keywords proceed to pattern matching.</p>
+                </div>
+                <div class="card">
+                    <div class="card-icon">&#128737;</div>
+                    <h3>Whitelist-First</h3>
+                    <p>Safe patterns are checked <em>before</em> destructive ones. <code style="color:var(--accent);">git checkout -b</code> is always allowed even though it contains "checkout".</p>
+                </div>
+                <div class="card">
+                    <div class="card-icon">&#128260;</div>
+                    <h3>Fail-Open Design</h3>
+                    <p>Timeouts or parse errors? Command is allowed. dcg never becomes a bottleneck &mdash; max 200ms absolute budget.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================================
+         SLIDE 5: WHAT IT BLOCKS & ALLOWS
+         ============================================ -->
+    <section class="slide" id="slide-5">
+        <div class="slide-inner">
+            <span class="label reveal">COVERAGE</span>
+            <h2 class="reveal reveal-delay-1">What gets blocked vs. allowed</h2>
+
+            <div class="two-col reveal reveal-delay-2" style="margin-top:1.5rem;">
+                <div>
+                    <h3 style="color:var(--danger);font-size:0.9rem;margin-bottom:1rem;">&#x2716; BLOCKED</h3>
+                    <table class="feature-table">
+                        <tr><td><code>git reset --hard</code></td><td><span class="badge badge-danger">destroys changes</span></td></tr>
+                        <tr><td><code>git checkout -- .</code></td><td><span class="badge badge-danger">discards mods</span></td></tr>
+                        <tr><td><code>git push --force</code></td><td><span class="badge badge-danger">rewrites history</span></td></tr>
+                        <tr><td><code>git clean -fd</code></td><td><span class="badge badge-danger">deletes files</span></td></tr>
+                        <tr><td><code>git branch -D</code></td><td><span class="badge badge-danger">force delete</span></td></tr>
+                        <tr><td><code>git stash drop</code></td><td><span class="badge badge-danger">loses stash</span></td></tr>
+                        <tr><td><code>rm -rf ./src</code></td><td><span class="badge badge-danger">recursive delete</span></td></tr>
+                    </table>
+                </div>
+                <div>
+                    <h3 style="color:var(--safe);font-size:0.9rem;margin-bottom:1rem;">&#x2714; ALLOWED</h3>
+                    <table class="feature-table">
+                        <tr><td><code>git status</code></td><td><span class="badge badge-safe">read only</span></td></tr>
+                        <tr><td><code>git checkout -b feature</code></td><td><span class="badge badge-safe">new branch</span></td></tr>
+                        <tr><td><code>git restore --staged</code></td><td><span class="badge badge-safe">unstage only</span></td></tr>
+                        <tr><td><code>git push</code></td><td><span class="badge badge-safe">normal push</span></td></tr>
+                        <tr><td><code>git clean -n</code></td><td><span class="badge badge-safe">dry run</span></td></tr>
+                        <tr><td><code>git push --force-with-lease</code></td><td><span class="badge badge-safe">safe force</span></td></tr>
+                        <tr><td><code>rm -rf /tmp/*</code></td><td><span class="badge badge-safe">temp dir</span></td></tr>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================================
+         SLIDE 6: SMART CONTEXT DETECTION
+         ============================================ -->
+    <section class="slide bg-gradient" id="slide-6">
+        <div class="slide-inner">
+            <span class="label reveal">INTELLIGENCE</span>
+            <h2 class="reveal reveal-delay-1">It understands context.</h2>
+            <p class="subtitle reveal reveal-delay-2" style="max-width:700px;">
+                dcg doesn't just grep for keywords. It classifies every token into span kinds &mdash; distinguishing between <em>executed code</em> and <em>data</em>.
+            </p>
+
+            <div class="terminal reveal reveal-delay-3" style="margin-top:2rem;">
+                <div class="terminal-bar">
+                    <span class="terminal-dot red"></span>
+                    <span class="terminal-dot yellow"></span>
+                    <span class="terminal-dot green"></span>
+                    <span class="terminal-title">Context-aware detection</span>
+                </div>
+                <div class="terminal-body">
+<span class="terminal-line"><span class="comment"># SAFE: dangerous pattern is in a comment/string</span></span>
+<span class="terminal-line"><span class="prompt">$ </span><span class="cmd">echo </span><span class="str">"Never run git reset --hard"</span>         <span class="allowed"> ALLOW</span></span>
+<span class="terminal-line"><span class="prompt">$ </span><span class="cmd">grep </span><span class="str">"git reset --hard"</span><span class="cmd"> docs.md</span>           <span class="allowed"> ALLOW</span></span>
+<span class="terminal-line"></span>
+<span class="terminal-line"><span class="comment"># DANGEROUS: pattern will be executed</span></span>
+<span class="terminal-line"><span class="prompt">$ </span><span class="cmd">git reset --hard HEAD</span>                       <span class="blocked"> BLOCK</span></span>
+<span class="terminal-line"><span class="prompt">$ </span><span class="cmd">bash -c </span><span class="str">"git reset --hard"</span>                  <span class="blocked"> BLOCK</span></span>
+<span class="terminal-line"><span class="prompt">$ </span><span class="cmd">python -c </span><span class="str">"import shutil; shutil.rmtree('.')"</span> <span class="blocked"> BLOCK</span></span>
+                </div>
+            </div>
+
+            <div class="card-grid reveal reveal-delay-4" style="margin-top:1.5rem;">
+                <div class="card">
+                    <h3>Heredoc Scanning</h3>
+                    <p>Three-tier pipeline scans heredocs and inline scripts (<code>python -c</code>, <code>bash -c</code>, <code>node -e</code>) using AST-based analysis.</p>
+                </div>
+                <div class="card">
+                    <h3>SpanKind Classification</h3>
+                    <p>Every token is classified: <span class="badge badge-danger">Executed</span> <span class="badge badge-warn">InlineCode</span> <span class="badge badge-safe">Data</span> <span class="badge badge-blue">Comment</span></p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================================
+         SLIDE 7: 49+ SECURITY PACKS
+         ============================================ -->
+    <section class="slide bg-grid" id="slide-7">
+        <div class="slide-inner">
+            <span class="label reveal">MODULAR PROTECTION</span>
+            <h2 class="reveal reveal-delay-1">49+ security packs</h2>
+            <p class="subtitle reveal reveal-delay-2" style="max-width:650px;">
+                Core git/filesystem protection is on by default. Enable additional packs for your stack &mdash; databases, cloud, Kubernetes, CI/CD, and more.
+            </p>
+
+            <div class="pack-cloud reveal reveal-delay-3">
+                <span class="pack-pill highlight">core.git</span>
+                <span class="pack-pill highlight">core.filesystem</span>
+                <span class="pack-pill">database.postgresql</span>
+                <span class="pack-pill">database.mysql</span>
+                <span class="pack-pill">database.mongodb</span>
+                <span class="pack-pill">database.redis</span>
+                <span class="pack-pill">containers.docker</span>
+                <span class="pack-pill">containers.compose</span>
+                <span class="pack-pill">kubernetes.kubectl</span>
+                <span class="pack-pill">kubernetes.helm</span>
+                <span class="pack-pill">cloud.aws</span>
+                <span class="pack-pill">cloud.gcp</span>
+                <span class="pack-pill">cloud.azure</span>
+                <span class="pack-pill">infrastructure.terraform</span>
+                <span class="pack-pill">infrastructure.pulumi</span>
+                <span class="pack-pill">cicd.github_actions</span>
+                <span class="pack-pill">cicd.jenkins</span>
+                <span class="pack-pill">secrets.vault</span>
+                <span class="pack-pill">secrets.aws_secrets</span>
+                <span class="pack-pill">platform.github</span>
+                <span class="pack-pill">storage.s3</span>
+                <span class="pack-pill">messaging.kafka</span>
+                <span class="pack-pill">search.elasticsearch</span>
+                <span class="pack-pill">backup.restic</span>
+                <span class="pack-pill">system.disk</span>
+                <span class="pack-pill">dns.route53</span>
+                <span class="pack-pill">payment.stripe</span>
+                <span class="pack-pill">cdn.cloudflare_workers</span>
+                <span class="pack-pill">monitoring.datadog</span>
+            </div>
+
+            <div class="terminal reveal reveal-delay-4" style="margin-top:1.5rem;">
+                <div class="terminal-bar">
+                    <span class="terminal-dot red"></span>
+                    <span class="terminal-dot yellow"></span>
+                    <span class="terminal-dot green"></span>
+                    <span class="terminal-title">~/.config/dcg/config.toml</span>
+                </div>
+                <div class="terminal-body">
+<span class="terminal-line"><span class="dim">[packs]</span></span>
+<span class="terminal-line"><span class="cmd">enabled</span> <span class="dim">=</span> <span class="dim">[</span></span>
+<span class="terminal-line">    <span class="str">"database.postgresql"</span>,   <span class="comment"># Blocks DROP TABLE, TRUNCATE</span></span>
+<span class="terminal-line">    <span class="str">"kubernetes.kubectl"</span>,    <span class="comment"># Blocks kubectl delete namespace</span></span>
+<span class="terminal-line">    <span class="str">"cloud.aws"</span>,             <span class="comment"># Blocks aws ec2 terminate-instances</span></span>
+<span class="terminal-line">    <span class="str">"containers.docker"</span>,     <span class="comment"># Blocks docker system prune</span></span>
+<span class="terminal-line"><span class="dim">]</span></span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================================
+         SLIDE 8: AGENT SUPPORT
+         ============================================ -->
+    <section class="slide" id="slide-8">
+        <div class="slide-inner">
+            <span class="label reveal">COMPATIBILITY</span>
+            <h2 class="reveal reveal-delay-1">Works with your agent</h2>
+            <p class="subtitle reveal reveal-delay-2" style="max-width:650px;">
+                Native hook integration with the major AI coding agents. Agent-specific trust levels let you configure different policies per agent.
+            </p>
+
+            <div class="card-grid reveal reveal-delay-3" style="margin-top:1.5rem;">
+                <div class="card">
+                    <div class="card-icon" style="font-size:1.3rem;font-family:var(--font-mono);color:var(--accent);">Claude Code</div>
+                    <p><span class="badge badge-safe">Full support</span> PreToolUse Bash hook with native JSON protocol.</p>
+                </div>
+                <div class="card">
+                    <div class="card-icon" style="font-size:1.3rem;font-family:var(--font-mono);color:var(--blue);">Gemini CLI</div>
+                    <p><span class="badge badge-safe">Full support</span> BeforeTool hook with shell command matching.</p>
+                </div>
+                <div class="card">
+                    <div class="card-icon" style="font-size:1.3rem;font-family:var(--font-mono);color:var(--purple);">Copilot CLI</div>
+                    <p><span class="badge badge-safe">Full support</span> Repo-local hooks via <code>.github/hooks/</code>.</p>
+                </div>
+                <div class="card">
+                    <div class="card-icon" style="font-size:1.3rem;font-family:var(--font-mono);color:var(--warning);">Aider / Others</div>
+                    <p><span class="badge badge-warn">Partial</span> Git hooks only. OpenCode via community plugin.</p>
+                </div>
+            </div>
+
+            <div class="terminal reveal reveal-delay-4" style="margin-top:1.5rem;">
+                <div class="terminal-bar">
+                    <span class="terminal-dot red"></span>
+                    <span class="terminal-dot yellow"></span>
+                    <span class="terminal-dot green"></span>
+                    <span class="terminal-title">Agent-specific trust levels</span>
+                </div>
+                <div class="terminal-body">
+<span class="terminal-line"><span class="comment"># Trust Claude Code more</span></span>
+<span class="terminal-line"><span class="dim">[agents.claude-code]</span></span>
+<span class="terminal-line"><span class="cmd">trust_level</span> <span class="dim">=</span> <span class="str">"high"</span></span>
+<span class="terminal-line"><span class="cmd">additional_allowlist</span> <span class="dim">=</span> <span class="dim">[</span><span class="str">"npm run build"</span><span class="dim">]</span></span>
+<span class="terminal-line"></span>
+<span class="terminal-line"><span class="comment"># Restrict unknown agents</span></span>
+<span class="terminal-line"><span class="dim">[agents.unknown]</span></span>
+<span class="terminal-line"><span class="cmd">trust_level</span> <span class="dim">=</span> <span class="str">"low"</span></span>
+<span class="terminal-line"><span class="cmd">extra_packs</span> <span class="dim">=</span> <span class="dim">[</span><span class="str">"paranoid"</span><span class="dim">]</span></span>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================================
+         SLIDE 9: PERFORMANCE
+         ============================================ -->
+    <section class="slide bg-gradient" id="slide-9">
+        <div class="slide-inner" style="text-align:center;">
+            <span class="label reveal">PERFORMANCE</span>
+            <h2 class="reveal reveal-delay-1">You won't notice it's there.</h2>
+            <p class="subtitle reveal reveal-delay-2" style="max-width:600px;margin:1rem auto 0;">
+                Built in Rust with SIMD acceleration. Dual regex engine auto-selects the fastest approach per pattern. Strict per-tier latency budgets.
+            </p>
+
+            <div class="stat-row reveal reveal-delay-3" style="justify-content:center;margin-top:2.5rem;">
+                <div class="stat">
+                    <div class="stat-value">&lt;1&mu;s</div>
+                    <div class="stat-label">Quick Reject</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-value">&lt;50&mu;s</div>
+                    <div class="stat-label">Pattern Matching</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-value">&lt;5ms</div>
+                    <div class="stat-label">Full Pipeline</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-value">200ms</div>
+                    <div class="stat-label">Max Absolute Cap</div>
+                </div>
+            </div>
+
+            <table class="feature-table reveal reveal-delay-4" style="max-width:700px;margin:2rem auto 0;">
+                <thead>
+                    <tr>
+                        <th>Stage</th>
+                        <th>Target</th>
+                        <th>What happens</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>Quick reject</td>
+                        <td><span class="badge badge-safe">&lt; 1&mu;s</span></td>
+                        <td>O(n) substring scan &mdash; 99%+ of commands exit here</td>
+                    </tr>
+                    <tr>
+                        <td>Normalize</td>
+                        <td><span class="badge badge-safe">&lt; 5&mu;s</span></td>
+                        <td>Strip absolute paths from binaries</td>
+                    </tr>
+                    <tr>
+                        <td>Safe patterns</td>
+                        <td><span class="badge badge-safe">&lt; 50&mu;s</span></td>
+                        <td>34 allowlist patterns checked first</td>
+                    </tr>
+                    <tr>
+                        <td>Destructive patterns</td>
+                        <td><span class="badge badge-warn">&lt; 50&mu;s</span></td>
+                        <td>16 core blocklist patterns + enabled packs</td>
+                    </tr>
+                    <tr>
+                        <td>Heredoc scanning</td>
+                        <td><span class="badge badge-warn">&lt; 5ms</span></td>
+                        <td>3-tier pipeline: trigger &rarr; extract &rarr; AST match</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ============================================
+         SLIDE 10: BONUS FEATURES
+         ============================================ -->
+    <section class="slide bg-grid" id="slide-10">
+        <div class="slide-inner">
+            <span class="label reveal">TOOLS & EXTRAS</span>
+            <h2 class="reveal reveal-delay-1">More than just a hook</h2>
+
+            <div class="card-grid reveal reveal-delay-2" style="margin-top:1.5rem;">
+                <div class="card">
+                    <div class="card-icon">&#128269;</div>
+                    <h3>dcg explain</h3>
+                    <p>Understand exactly <em>why</em> a command was blocked or allowed, with full evaluation trace and timing info.</p>
+                </div>
+                <div class="card">
+                    <div class="card-icon">&#128203;</div>
+                    <h3>dcg scan</h3>
+                    <p>Scan repos for destructive commands in Dockerfiles, CI configs, Makefiles, and shell scripts. Integrates with pre-commit hooks and CI.</p>
+                </div>
+                <div class="card">
+                    <div class="card-icon">&#128275;</div>
+                    <h3>dcg allow-once</h3>
+                    <p>Temporarily override a block with a short code. Expires after 24h or single use. No permanent config change needed.</p>
+                </div>
+                <div class="card">
+                    <div class="card-icon">&#128736;</div>
+                    <h3>dcg test</h3>
+                    <p>Test any command without executing it. JSON output for CI pipelines. Exit code 1 = would be blocked.</p>
+                </div>
+                <div class="card">
+                    <div class="card-icon">&#128230;</div>
+                    <h3>Custom Packs</h3>
+                    <p>Create organization-specific YAML packs for internal tools. Project-local or user-global. Validate with <code>dcg pack validate</code>.</p>
+                </div>
+                <div class="card">
+                    <div class="card-icon">&#127912;</div>
+                    <h3>Accessibility</h3>
+                    <p>Colorblind-safe palettes, high-contrast mode, ASCII-only output. Colors always paired with symbols.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================================
+         SLIDE 11: INSTALLATION
+         ============================================ -->
+    <section class="slide bg-gradient" id="slide-11">
+        <div class="slide-inner" style="text-align:center;">
+            <span class="label reveal">INSTALL IN 10 SECONDS</span>
+            <h2 class="reveal reveal-delay-1">One command. Zero config.</h2>
+            <p class="subtitle reveal reveal-delay-2" style="max-width:600px;margin:1rem auto 0;">
+                Works on Linux, macOS, and Windows (WSL). Auto-detects your platform, downloads the right binary, and configures your AI agent hooks.
+            </p>
+
+            <div class="install-cmd reveal reveal-delay-3" style="max-width:800px;margin:2rem auto;text-align:left;" onclick="navigator.clipboard.writeText(this.querySelector('.cmd-text').textContent).then(()=>{this.querySelector('.copy-hint').textContent='Copied!'})">
+                <span class="cmd-text">curl -fsSL "https://raw.githubusercontent.com/Dicklesworthstone/destructive_command_guard/master/install.sh?$(date +%s)" | bash -s -- --easy-mode</span>
+                <span class="copy-hint">click to copy</span>
+            </div>
+
+            <p class="reveal reveal-delay-4" style="color:var(--text-dim);font-size:0.85rem;margin-bottom:2rem;">Easy mode auto-configures Claude Code, Gemini CLI, Copilot CLI, and Aider hooks.</p>
+
+            <div class="two-col reveal reveal-delay-5" style="max-width:700px;margin:0 auto;text-align:left;">
+                <div>
+                    <h3 style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:0.8rem;">What easy mode does:</h3>
+                    <ul style="list-style:none;font-size:0.85rem;color:var(--text-dim);">
+                        <li style="margin-bottom:0.4rem;">&#x2713; Downloads prebuilt binary</li>
+                        <li style="margin-bottom:0.4rem;">&#x2713; Verifies SHA256 checksum</li>
+                        <li style="margin-bottom:0.4rem;">&#x2713; Updates PATH in shell rc</li>
+                        <li style="margin-bottom:0.4rem;">&#x2713; Configures agent hooks</li>
+                        <li>&#x2713; Removes legacy Python version</li>
+                    </ul>
+                </div>
+                <div>
+                    <h3 style="font-size:0.85rem;color:var(--text-secondary);margin-bottom:0.8rem;">Other install methods:</h3>
+                    <ul style="list-style:none;font-size:0.85rem;color:var(--text-dim);">
+                        <li style="margin-bottom:0.4rem;"><code style="color:var(--accent);">cargo install</code> from crates.io</li>
+                        <li style="margin-bottom:0.4rem;"><code style="color:var(--accent);">--from-source</code> build flag</li>
+                        <li style="margin-bottom:0.4rem;"><code style="color:var(--accent);">--system</code> for /usr/local/bin</li>
+                        <li style="margin-bottom:0.4rem;">Windows: <code style="color:var(--accent);">install.ps1</code></li>
+                        <li>Manual binary from GitHub Releases</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================================
+         SLIDE 12: SHOULD YOU INSTALL IT?
+         ============================================ -->
+    <section class="slide" id="slide-12">
+        <div class="slide-inner">
+            <span class="label reveal">THE VERDICT</span>
+            <h2 class="reveal reveal-delay-1">Should you install dcg?</h2>
+
+            <div class="verdict-grid reveal reveal-delay-2">
+                <div class="verdict-yes">
+                    <h3>Install it if you...</h3>
+                    <ul class="verdict-list">
+                        <li>Use AI coding agents (Claude Code, Copilot, Gemini)</li>
+                        <li>Have lost work to a careless <code>git reset --hard</code></li>
+                        <li>Work with production databases, K8s, or cloud infra</li>
+                        <li>Want a safety net that costs zero performance</li>
+                        <li>Run CI pipelines that could benefit from scan mode</li>
+                        <li>Want agent-specific trust policies</li>
+                        <li>Value the "better safe than sorry" approach</li>
+                    </ul>
+                </div>
+                <div class="verdict-no">
+                    <h3>Maybe skip it if you...</h3>
+                    <ul class="verdict-list">
+                        <li>Don't use AI coding agents at all</li>
+                        <li>Already have rigorous commit-before-every-change habits</li>
+                        <li>Work exclusively in sandboxed/ephemeral environments</li>
+                        <li>Prefer to live dangerously (no judgment)</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="reveal reveal-delay-3" style="margin-top:2rem;text-align:center;">
+                <p style="color:var(--text-secondary);font-size:0.95rem;max-width:600px;margin:0 auto;">
+                    <strong style="color:var(--accent);">Bottom line:</strong> If you use AI coding agents and value your uncommitted work, dcg is a no-brainer. Sub-millisecond overhead, zero-config defaults, and it might save you from a catastrophic <code style="color:var(--danger);">rm -rf</code> one day.
+                </p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================================
+         SLIDE 13: LINKS & CREDITS
+         ============================================ -->
+    <section class="slide bg-grid" id="slide-13">
+        <div class="slide-inner" style="text-align:center;">
+            <span class="label reveal">GET STARTED</span>
+            <h2 class="reveal reveal-delay-1" style="margin-bottom:2rem;">
+                <span style="color:var(--accent);">dcg</span> &mdash; sleep better at night.
+            </h2>
+
+            <div class="card-grid reveal reveal-delay-2" style="max-width:700px;margin:0 auto;">
+                <div class="card" style="text-align:center;">
+                    <div class="card-icon">&#128279;</div>
+                    <h3>GitHub</h3>
+                    <p style="font-family:var(--font-mono);font-size:0.78rem;word-break:break-all;">github.com/Dicklesworthstone/<wbr>destructive_command_guard</p>
+                </div>
+                <div class="card" style="text-align:center;">
+                    <div class="card-icon">&#128220;</div>
+                    <h3>License</h3>
+                    <p>MIT &mdash; free for personal and commercial use.</p>
+                </div>
+            </div>
+
+            <p class="reveal reveal-delay-3" style="margin-top:2.5rem;color:var(--text-dim);font-size:0.8rem;">
+                Created by Jeffrey Emanuel &amp; Darin Gordon &bull; Written in Rust &bull; 485+ stars
+            </p>
+        </div>
+    </section>
+
+
+    <!-- ===========================================
+         JAVASCRIPT: Slide Navigation Controller
+         =========================================== -->
+    <script>
+        class SlidePresentation {
+            constructor() {
+                this.slides = document.querySelectorAll('.slide');
+                this.totalSlides = this.slides.length;
+                this.currentSlide = 0;
+                this.isScrolling = false;
+                this.scrollTimeout = null;
+
+                this.createNavDots();
+                this.setupIntersectionObserver();
+                this.setupKeyboardNav();
+                this.setupWheelNav();
+                this.setupTouchNav();
+                this.updateCounter();
+                this.fadeKeyHint();
+            }
+
+            /* --- Navigation Dots --- */
+            createNavDots() {
+                const container = document.getElementById('navDots');
+                this.slides.forEach((_, i) => {
+                    const dot = document.createElement('button');
+                    dot.className = 'nav-dot' + (i === 0 ? ' active' : '');
+                    dot.setAttribute('aria-label', `Go to slide ${i + 1}`);
+                    dot.addEventListener('click', () => this.goToSlide(i));
+                    container.appendChild(dot);
+                });
+                this.dots = container.querySelectorAll('.nav-dot');
+            }
+
+            /* --- Intersection Observer for scroll-triggered animations --- */
+            setupIntersectionObserver() {
+                const observer = new IntersectionObserver((entries) => {
+                    entries.forEach(entry => {
+                        if (entry.isIntersecting) {
+                            entry.target.classList.add('visible');
+                            const idx = Array.from(this.slides).indexOf(entry.target);
+                            if (idx !== -1) {
+                                this.currentSlide = idx;
+                                this.updateDots();
+                                this.updateProgress();
+                                this.updateCounter();
+                            }
+                        }
+                    });
+                }, { threshold: 0.4 });
+
+                this.slides.forEach(slide => observer.observe(slide));
+            }
+
+            /* --- Keyboard Navigation --- */
+            setupKeyboardNav() {
+                document.addEventListener('keydown', (e) => {
+                    switch(e.key) {
+                        case 'ArrowDown':
+                        case 'ArrowRight':
+                        case ' ':
+                            e.preventDefault();
+                            this.nextSlide();
+                            break;
+                        case 'ArrowUp':
+                        case 'ArrowLeft':
+                            e.preventDefault();
+                            this.prevSlide();
+                            break;
+                        case 'Home':
+                            e.preventDefault();
+                            this.goToSlide(0);
+                            break;
+                        case 'End':
+                            e.preventDefault();
+                            this.goToSlide(this.totalSlides - 1);
+                            break;
+                    }
+                });
+            }
+
+            /* --- Mouse Wheel Navigation --- */
+            setupWheelNav() {
+                let accumulated = 0;
+                const threshold = 50;
+
+                document.addEventListener('wheel', (e) => {
+                    accumulated += e.deltaY;
+                    if (Math.abs(accumulated) > threshold) {
+                        if (accumulated > 0) this.nextSlide();
+                        else this.prevSlide();
+                        accumulated = 0;
+                    }
+
+                    clearTimeout(this.scrollTimeout);
+                    this.scrollTimeout = setTimeout(() => { accumulated = 0; }, 200);
+                }, { passive: true });
+            }
+
+            /* --- Touch Navigation --- */
+            setupTouchNav() {
+                let startY = 0;
+                document.addEventListener('touchstart', (e) => {
+                    startY = e.touches[0].clientY;
+                }, { passive: true });
+
+                document.addEventListener('touchend', (e) => {
+                    const diff = startY - e.changedTouches[0].clientY;
+                    if (Math.abs(diff) > 50) {
+                        if (diff > 0) this.nextSlide();
+                        else this.prevSlide();
+                    }
+                }, { passive: true });
+            }
+
+            /* --- Navigation Methods --- */
+            nextSlide() {
+                if (this.currentSlide < this.totalSlides - 1) {
+                    this.goToSlide(this.currentSlide + 1);
+                }
+            }
+
+            prevSlide() {
+                if (this.currentSlide > 0) {
+                    this.goToSlide(this.currentSlide - 1);
+                }
+            }
+
+            goToSlide(index) {
+                this.slides[index].scrollIntoView({ behavior: 'smooth' });
+                this.currentSlide = index;
+                this.updateDots();
+                this.updateProgress();
+                this.updateCounter();
+            }
+
+            /* --- UI Updates --- */
+            updateDots() {
+                this.dots.forEach((dot, i) => {
+                    dot.classList.toggle('active', i === this.currentSlide);
+                });
+            }
+
+            updateProgress() {
+                const progress = ((this.currentSlide) / (this.totalSlides - 1)) * 100;
+                document.getElementById('progressBar').style.width = progress + '%';
+            }
+
+            updateCounter() {
+                document.getElementById('slideCounter').textContent =
+                    `${String(this.currentSlide + 1).padStart(2, '0')} / ${String(this.totalSlides).padStart(2, '0')}`;
+            }
+
+            fadeKeyHint() {
+                setTimeout(() => {
+                    document.getElementById('keyHint').classList.add('faded');
+                }, 5000);
+            }
+        }
+
+        // Initialize on load
+        document.addEventListener('DOMContentLoaded', () => {
+            new SlidePresentation();
+        });
+    </script>
+</body>
+</html>
